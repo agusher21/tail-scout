@@ -66,12 +66,19 @@ export function createBot(env: NodeJS.ProcessEnv = process.env): Bot {
   });
 
   // Bare mint address as a message -> research it.
-  bot.on("message:text", async (ctx) => {
+  // NOTE: this handler sits BEFORE the /watch, /paper and /alert
+  // commands in the middleware chain, so it MUST call next() for any
+  // text it does not handle — otherwise those commands never run
+  // (found by the demo recorder, 2 Dec 2026: /watch, /watchlist,
+  // /paper and /alert got no reply at all until this was fixed).
+  bot.on("message:text", async (ctx, next) => {
     const text = ctx.message.text.trim();
-    if (text.startsWith("/")) return; // unknown command, ignore
+    if (text.startsWith("/")) return next(); // a command: let its handler run
     if (isMintAddress(text)) {
       await runResearch(ctx, client, store, text);
+      return;
     }
+    await next();
   });
 
   bot.command("watch", async (ctx) => {

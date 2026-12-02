@@ -152,7 +152,7 @@ vercel deploy --prod --yes
 TELEGRAM_BOT_TOKEN=... PUBLIC_URL=https://<your-app>.vercel.app npm run set-webhook
 ```
 
-Notes: Vercel Hobby functions cap at 10s. The research path typically answers in 1–4s; the LLM memo is capped at 5s (configurable via `SANDBASE_MEMO_TIMEOUT_MS`) and any memo failure falls back to the template card, so the card always lands inside the cap.
+Notes: the webhook answers Telegram immediately and runs the update in the background (`waitUntil`), so the research card lands in 1–4s and the LLM memo follows as a second message when ready (~11s). The memo is capped at 35s (configurable via `SANDBASE_MEMO_TIMEOUT_MS`); any memo failure falls back to the template card, so the card always arrives. `vercel.json` sets `maxDuration: 60` for the webhook function.
 
 ## Roadmap
 
