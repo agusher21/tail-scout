@@ -22,15 +22,16 @@ import { ResearchResult } from "./types";
 const SANDBASE_BASE = "https://api.sandbase.ai/v1";
 const SANDBASE_MODEL = "deepseek/deepseek-v4.1-flash:free";
 /**
- * 25s budget: the memo runs inside the background task (waitUntil),
+ * 35s budget: the memo runs inside the background task (waitUntil),
  * not the webhook response, so it is no longer squeezed by the 10s
  * webhook cap. Measured 2 Dec 2026: deepseek-v4.1-flash:free takes
- * ~11s to answer a 2-sentence memo (it reasons at length; SandBase
+ * ~11-17s to answer a 2-sentence memo (it reasons at length; SandBase
  * appears to ignore reasoning_effort minimal). The old 5s cap killed
- * every call with AbortError. Total background work is ~15s worst
- * case (research 1-4s + memo ~11s), inside maxDuration 60.
+ * every call with AbortError. 35s leaves room for one retry after a
+ * transient 503 (seen live 2 Dec 14:08). Total background work is
+ * ~40s worst case (research 1-4s + memo + retry), inside maxDuration 60.
  * Overridable via SANDBASE_MEMO_TIMEOUT_MS (local testing / tuning). */
-const DEFAULT_MEMO_TIMEOUT_MS = 25_000;
+const DEFAULT_MEMO_TIMEOUT_MS = 35_000;
 const MEMO_MAX_TOKENS = 800;
 const MEMO_MAX_CHARS = 1_200;
 // Browser User-Agent: SandBase sits behind bot checks; a bare node fetch
@@ -205,7 +206,9 @@ export function memoSection(memo: string): string {
 /**
  * Draft the memo. Returns null on any failure (no key, timeout, API
  * error, empty reply, failed number validation) — the caller sends the
- * template card instead. `fetchImpl` exists for tests.
+ * template card instead. One retry on a transient provider failure
+ * (429 / 5xx) inside the same timeout budget: the free model 503s
+ * under load (seen live 2 Dec 14:08). `fetchImpl` exists for tests.
  */
 export async function draftMemo(
   r: ResearchResult,
@@ -224,28 +227,39 @@ export async function draftMemo(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(`${SANDBASE_BASE}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-        "User-Agent": UA,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        model: SANDBASE_MODEL,
-        messages: memoMessages(r),
-        temperature: 0.2,
-        max_tokens: MEMO_MAX_TOKENS,
-        // DeepSeek V4.1 Flash reasons at length before answering; a
-        // minimal reasoning budget keeps the reply inside the token cap
-        // (ignored by backends that do not support it).
-        reasoning_effort: "minimal",
-      }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
+    let res: Response | null = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      res = await fetchImpl(`${SANDBASE_BASE}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "User-Agent": UA,
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          model: SANDBASE_MODEL,
+          messages: memoMessages(r),
+          temperature: 0.2,
+          max_tokens: MEMO_MAX_TOKENS,
+          // DeepSeek V4.1 Flash reasons at length before answering; a
+          // minimal reasoning budget keeps the reply inside the token cap
+          // (ignored by backends that do not support it).
+          reasoning_effort: "minimal",
+        }),
+        signal: ctrl.signal,
+      });
+      if (res.ok) break;
+      if (attempt === 1 && (res.status === 429 || res.status >= 500)) {
+        console.warn(`[memo] SandBase HTTP ${res.status}, retrying once`);
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
       console.warn(`[memo] SandBase HTTP ${res.status}`);
+      return null;
+    }
+    if (!res || !res.ok) {
+      console.warn(`[memo] SandBase HTTP ${res?.status ?? "?"}`);
       return null;
     }
     const data = (await res.json()) as {

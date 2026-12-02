@@ -156,6 +156,24 @@ async function testMemo() {
   const roundedMemo =
     "PENGU trades at $0.00444, down 1.7% in 24h, with a $279M market cap [price]. GT score 81.4, mint and freeze revoked, 562,582 holders, top 10 hold 44.76% [security].";
   check("rounded memo validates against raw numbers", validateMemoNumbers(roundedMemo, raw));
+
+  // Retry: one retry on a transient 503, none on a 401.
+  let calls503 = 0;
+  const flaky503 = (async () => {
+    calls503++;
+    if (calls503 === 1) return { ok: false, status: 503, json: async () => ({}) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: goodMemo } }] }) };
+  }) as unknown as typeof fetch;
+  const retried = await draftMemo(r, { SANDBASE_API_KEY: "test-key" }, flaky503);
+  check("503 -> one retry, memo returned", retried === goodMemo && calls503 === 2, { retried, calls503 });
+
+  let calls401 = 0;
+  const bad401 = (async () => {
+    calls401++;
+    return { ok: false, status: 401, json: async () => ({}) };
+  }) as unknown as typeof fetch;
+  const refused = await draftMemo(r, { SANDBASE_API_KEY: "test-key" }, bad401);
+  check("401 -> no retry, null", refused === null && calls401 === 1, calls401);
 }
 
 async function testWatchlist() {
