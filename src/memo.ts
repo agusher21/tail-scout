@@ -194,7 +194,10 @@ export async function draftMemo(
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
   const key = (env.SANDBASE_API_KEY || "").trim();
-  if (!key) return null;
+  if (!key) {
+    console.warn("[memo] skipped: SANDBASE_API_KEY not set");
+    return null;
+  }
   const timeoutMs =
     parseInt(env.SANDBASE_MEMO_TIMEOUT_MS || "", 10) ||
     DEFAULT_MEMO_TIMEOUT_MS;
@@ -221,15 +224,31 @@ export async function draftMemo(
       }),
       signal: ctrl.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[memo] SandBase HTTP ${res.status}`);
+      return null;
+    }
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     const text = (data.choices?.[0]?.message?.content ?? "").trim();
-    if (!text || text.length > MEMO_MAX_CHARS) return null;
-    if (!validateMemoNumbers(text, r)) return null;
+    if (!text) {
+      console.warn("[memo] empty reply from model");
+      return null;
+    }
+    if (text.length > MEMO_MAX_CHARS) {
+      console.warn(`[memo] reply too long (${text.length} chars)`);
+      return null;
+    }
+    if (!validateMemoNumbers(text, r)) {
+      console.warn("[memo] number validation failed");
+      return null;
+    }
     return text;
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[memo] fetch failed: ${err instanceof Error ? err.name : "unknown"}`,
+    );
     return null;
   } finally {
     clearTimeout(timer);
