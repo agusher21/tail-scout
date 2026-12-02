@@ -12,18 +12,25 @@
  * not match drops the whole memo — the template card is sent instead.
  *
  * The memo is a bonus, never a blocker: no key, timeout, API error or
- * failed validation all degrade to the template card (null). The LLM
- * call is capped at 3.5s so the webhook stays inside Vercel Hobby's
- * 10s function cap.
+ * failed validation all degrade to no second message (null) — the
+ * template card is already delivered. The memo runs in the background
+ * task (waitUntil) with a 25s cap, as a follow-up message after the
+ * card; it never blocks the webhook response.
  */
 import { ResearchResult } from "./types";
 
 const SANDBASE_BASE = "https://api.sandbase.ai/v1";
 const SANDBASE_MODEL = "deepseek/deepseek-v4.1-flash:free";
-/** 5s default: the webhook must stay inside Vercel Hobby's 10s cap
- *  (research takes 1-4s; the memo gets the remainder).
- *  Overridable via SANDBASE_MEMO_TIMEOUT_MS (local testing / tuning). */
-const DEFAULT_MEMO_TIMEOUT_MS = 5_000;
+/**
+ * 25s budget: the memo runs inside the background task (waitUntil),
+ * not the webhook response, so it is no longer squeezed by the 10s
+ * webhook cap. Measured 2 Dec 2026: deepseek-v4.1-flash:free takes
+ * ~11s to answer a 2-sentence memo (it reasons at length; SandBase
+ * appears to ignore reasoning_effort minimal). The old 5s cap killed
+ * every call with AbortError. Total background work is ~15s worst
+ * case (research 1-4s + memo ~11s), inside maxDuration 60.
+ * Overridable via SANDBASE_MEMO_TIMEOUT_MS (local testing / tuning). */
+const DEFAULT_MEMO_TIMEOUT_MS = 25_000;
 const MEMO_MAX_TOKENS = 800;
 const MEMO_MAX_CHARS = 1_200;
 // Browser User-Agent: SandBase sits behind bot checks; a bare node fetch
@@ -198,6 +205,7 @@ export async function draftMemo(
     console.warn("[memo] skipped: SANDBASE_API_KEY not set");
     return null;
   }
+  const started = Date.now();
   const timeoutMs =
     parseInt(env.SANDBASE_MEMO_TIMEOUT_MS || "", 10) ||
     DEFAULT_MEMO_TIMEOUT_MS;
@@ -244,6 +252,7 @@ export async function draftMemo(
       console.warn("[memo] number validation failed");
       return null;
     }
+    console.log(`[memo] ok in ${Date.now() - started}ms`);
     return text;
   } catch (err) {
     console.warn(

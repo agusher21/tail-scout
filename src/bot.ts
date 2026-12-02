@@ -400,11 +400,9 @@ async function runResearch(
   const status = await ctx.reply(`Researching ${query}…`);
   try {
     const result = await researchToken(client, query);
-    // Memo is a bonus: it races a 3.5s cap inside draftMemo and any
-    // failure degrades to the template card — the card never waits on it.
-    const memo = await draftMemo(result);
-    let card = formatCard(result);
-    if (memo) card += `\n${memoSection(memo)}`;
+    // The template card is the immediate deliverable: it goes out as
+    // soon as the research lands and NEVER waits for the memo.
+    const card = formatCard(result);
     await ctx.api.editMessageText(
       chatId,
       status.message_id,
@@ -427,6 +425,19 @@ async function runResearch(
       } catch {
         // Alerts are best-effort; never break the research reply.
       }
+    }
+    // Memo is a bonus follow-up message: the model takes ~11s (measured
+    // 2 Dec 2026), so it arrives after the card. This runs inside the
+    // background task (waitUntil), not the webhook response. Any failure
+    // degrades to no second message — the card is already delivered.
+    const memo = await draftMemo(result);
+    if (memo) {
+      await ctx.api
+        .sendMessage(chatId, memoSection(memo), {
+          parse_mode: "HTML",
+          link_preview_options: { is_disabled: true },
+        })
+        .catch(() => undefined);
     }
   } catch (err) {
     const msg =
