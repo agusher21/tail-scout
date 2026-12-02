@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tail Scout — Solana long-tail token research, in Telegram</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; color: #111; line-height: 1.6; }
+  h1 { font-size: 28px; margin-bottom: 4px; }
+  .sub { color: #555; margin-top: 0; }
+  .card { background: #f6f8fa; border: 1px solid #dfe3e8; border-radius: 12px; padding: 16px 18px; font-family: ui-monospace, monospace; font-size: 14px; white-space: pre-wrap; }
+  .btn { display: inline-block; background: #229ed9; color: #fff; padding: 12px 20px; border-radius: 999px; text-decoration: none; font-weight: 600; margin: 8px 8px 8px 0; }
+  .btn.ghost { background: #fff; color: #111; border: 1px solid #ccc; }
+  .note { color: #555; font-size: 14px; }
+  code { background: #f6f8fa; padding: 2px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>🔍 Tail Scout</h1>
+<p class="sub">A Telegram research agent for Solana long-tail tokens. Send a ticker or a mint address, get a sourced research card back — price, liquidity, pools, holder concentration, rug signals. Every number cites the CoinGecko endpoint it came from.</p>
+
+<p>
+  <a class="btn" href="https://github.com/agusher21/tail-scout">View on GitHub</a>
+  <a class="btn ghost" href="https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data">Long Tail · AI Agents track</a>
+</p>
+<p class="note">Telegram bot link appears here once the bot is created (BotFather setup pending). The bot is the live demo — until then, the repo + the sample card below show what it does.</p>
+
+<h2>Example card</h2>
+<p class="note">Real output for BONK, 2 Dec 2026 (live data — numbers move):</p>
+<div class="card">Bonk (Bonk)
+DezXAZ…B263
+
+Price: $0.000002153  24h: -2.74%
+Market cap: $189.45M  •  FDV: $188.71M
+24h volume: $6.01M  •  Top-pool liquidity: $246.5K
+
+Top pools
+• Bonk / USDC — liq $246.5K, 24h -2.74%, 43,240 txns/24h
+• Bonk / SOL — liq $225.6K, 24h -3.94%, 38,136 txns/24h
+• KNOB / Bonk — liq $19.3K, 24h +0.18%, 4,072 txns/24h
+
+Security
+GT score: 61.9 / 100  •  GT verified ✓
+Mint authority: revoked ✓  •  Freeze authority: revoked ✓
+Honeypot: unknown  •  Dev holding: 0.00%
+Holders: 1,021,022  •  Top 10 hold 40.6%
+
+Read: Lower risk — no major red flags found in the data.
+DYOR — this is data, not financial advice.
+
+Data by CoinGecko API (via GeckoTerminal, keyless).</div>
+
+<h2>How it works</h2>
+<ol>
+  <li>You send <code>/research BONK</code> or a mint address.</li>
+  <li>Tail Scout resolves the token (CoinGecko search with an API key, DexScreener search when keyless — re-ranked by GeckoTerminal trust signals so copycats don't win).</li>
+  <li>It fetches price, overview, top pools and security info in parallel (60s cache) and builds the card from the raw API data. No number is ever invented.</li>
+  <li>Phase 2 adds an LLM memo layer (free DeepSeek) with a citation per figure, plus watchlists and paper trades.</li>
+</ol>
+
+<p class="note">Built for the Long Tail hackathon (CoinGecko API × Superteam, Solana). Data by CoinGecko API. Paper trading only — no real funds, no mainnet.</p>
+</body>
+</html>
