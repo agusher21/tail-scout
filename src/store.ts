@@ -19,8 +19,17 @@ function safeKey(key: string): string {
 
 export class FileStore implements Store {
   private dir: string;
-  constructor(dir = path.join(process.cwd(), "data")) {
-    this.dir = dir;
+  constructor(dir?: string) {
+    // On Vercel the filesystem is read-only except /tmp. /tmp persists
+    // per function instance (warm invocations share it) but is NOT
+    // shared across instances — watchlists/paper/alerts may disappear
+    // when a request lands on a fresh instance. Upstash Redis (when
+    // configured) is the durable store; this fallback is best-effort.
+    this.dir =
+      dir ??
+      (process.env.VERCEL
+        ? "/tmp/tail-scout-data"
+        : path.join(process.cwd(), "data"));
   }
   private file(key: string): string {
     return path.join(this.dir, `${safeKey(key)}.json`);

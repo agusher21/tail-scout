@@ -13,29 +13,68 @@ Paste any Solana token into Telegram:
 /research DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
 ```
 
-Tail Scout returns a research card:
+Tail Scout returns a research card, plus a short AI memo when the
+memo layer is configured (see below):
 
 ```
-Bonk (Bonk)
-DezXAZ…B263
+Pudgy Penguins (PENGU)
+2zMMhc…uauv
 
-Price: $0.000002153  24h: -2.74%
-Market cap: $189.45M  •  FDV: $188.71M
-24h volume: $6.01M  •  Top-pool liquidity: $246.5K
+Price: $0.00447  24h: -1.18%
+Market cap: $280.99M  •  FDV: $342.96M
+24h volume: $456.4K  •  Top-pool liquidity: $2.37M
 
 Top pools
-• Bonk / USDC — liq $246.5K, 24h -2.74%, 43,240 txns/24h
-• Bonk / SOL — liq $225.6K, 24h -3.94%, 38,136 txns/24h
+• PENGU / SOL — liq $2.37M, 24h -1.28%, 593 txns/24h
+• PENGU / USDC — liq $241.3K, 24h -1.36%, 1,233 txns/24h
 
 Security
-GT score: 61.9 / 100  •  GT verified ✓
+GT score: 81.4 / 100  •  GT verified ✓
 Mint authority: revoked ✓  •  Freeze authority: revoked ✓
 Honeypot: unknown  •  Dev holding: 0.00%
-Holders: 1,021,022  •  Top 10 hold 40.6%
+Holders: 562,582  •  Top 10 hold 44.8%
 
 Read: Lower risk — no major red flags found in the data.
+
+Scout memo (AI — figures from the data above)
+Pudgy Penguins (PENGU) trades at $0.00447, down 1.18% over 24h, with
+a $280,990,000 market cap. Its GT score is 81.4, mint and freeze are
+revoked, and it has 562,582 holders with a 44.8% top-10 share [overview].
 DYOR — this is data, not financial advice.
 ```
+
+(The card above is a real reply from the live bot, 2 Dec 2026; the memo
+is a real draft from the memo layer on the same data.)
+
+The memo is drafted by DeepSeek V4.1 Flash (free, via SandBase) from
+the API data only. Every $ and % figure in the memo is checked against
+the research result — a figure that does not match drops the memo and
+the template card is sent instead. No key, timeout, or API error ever
+blocks the card.
+
+## More commands
+
+```
+/watch BONK          — add to your watchlist (max 20)
+/watchlist           — your tokens with live prices
+/unwatch BONK        — remove from your watchlist
+
+/paper buy BONK 100  — buy $100 (virtual) at the live price
+/paper sell BONK 50  — sell $50 (virtual) at the live price
+/paper sell BONK all — close the whole position
+/paper portfolio     — cash, positions, unrealized + realized PnL
+
+/alert BONK above 0.000003 — one-shot alert, checked on research
+/alerts              — list your alerts
+/unalert BONK        — remove alerts for a token
+```
+
+Paper trading starts at a virtual $10,000 per chat. No real funds, no
+wallet, no signing. Watchlists, paper portfolios and alerts are stored
+per chat (Upstash Redis when configured, otherwise a local file store
+— on Vercel the file store lives in `/tmp`, per-instance and
+ephemeral, so Upstash is the durable option). Alerts fire once, the
+next time the token is researched, and are then deleted.
 
 ## Who it is for
 
@@ -60,7 +99,7 @@ Data is cached 60s, concurrent requests for the same token are deduplicated, and
 
 ## How Solana is used
 
-All researched assets are Solana SPL tokens, identified by mint address. The bot reads onchain market data (prices, pools, liquidity, holder distribution, mint/freeze authority) for Solana tokens and, in phase 2, will use Solana RPC (Helius free tier) for holder top-ups and paper-trade settlement checks. No real transactions, no mainnet funds — paper trading only.
+All researched assets are Solana SPL tokens, identified by mint address. The bot reads onchain market data (prices, pools, liquidity, holder distribution, mint/freeze authority) for Solana tokens. Paper trades are virtual and settle against CoinGecko prices — no real transactions, no mainnet funds.
 
 ## Setup
 
@@ -77,6 +116,8 @@ Fill in `.env`:
 
 - `TELEGRAM_BOT_TOKEN` — from [@BotFather](https://t.me/BotFather) (required to run the bot).
 - `COINGECKO_API_KEY` — optional in phase 1. Without it the bot runs keyless via GeckoTerminal. With it (Analyst key from the hackathon form, or a Demo key) the bot uses the CoinGecko Pro/Demo API with search, top holders and higher limits. Set `COINGECKO_KEY_TYPE=pro` (default) or `demo`.
+- `SANDBASE_API_KEY` — optional. Without it the bot sends the template card only. With it, DeepSeek V4.1 Flash (free) drafts a short memo on every research card, with a number-validation guard and template fallback. Free key, no card: https://sandbase.ai
+- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — optional. Durable storage for watchlists, paper trades and alerts. Without them the bot uses a local file store (`/tmp` on Vercel, per-instance and ephemeral).
 - `PUBLIC_URL` — public URL of your deployment (for `npm run set-webhook`).
 
 ## Run
@@ -88,6 +129,13 @@ npm run dev
 # Test the research pipeline without Telegram (prints cards)
 npm run test:research BONK
 npm run test:research <mint-address>
+
+# Phase-2 regression tests (memo fallback, watchlist, paper, alerts)
+npm run test:phase2
+npm run test:top-holders
+
+# Live memo test (needs SANDBASE_API_KEY in env)
+npm run test:memo-live
 
 # Typecheck / build
 npm run typecheck
@@ -104,12 +152,12 @@ vercel deploy --prod --yes
 TELEGRAM_BOT_TOKEN=... PUBLIC_URL=https://<your-app>.vercel.app npm run set-webhook
 ```
 
-Notes: Vercel Hobby functions cap at 10s. The keyless research path typically answers in 1–4s; the phase-2 LLM memo layer will use instant-ack + async send to stay inside the cap.
+Notes: Vercel Hobby functions cap at 10s. The research path typically answers in 1–4s; the LLM memo is capped at 5s (configurable via `SANDBASE_MEMO_TIMEOUT_MS`) and any memo failure falls back to the template card, so the card always lands inside the cap.
 
 ## Roadmap
 
 - **Phase 1 (done, 2 Dec 2026):** repo, CoinGecko client (keyless + keyed), symbol/mint resolution with copycat protection, template research card, Telegram bot skeleton, Vercel webhook + landing page.
-- **Phase 2:** LLM memo layer (free DeepSeek via SandBase, citation per figure, template fallback), watchlists + paper trades (Upstash Redis free tier, file fallback included), price alerts.
+- **Phase 2 (done, 2 Dec 2026):** LLM memo layer (free DeepSeek via SandBase, 2-sentence memo, number-validation guard, template fallback), watchlists, paper trades (virtual $10,000), price alerts.
 - **Phase 3:** demo video (≤3 min), README screenshots, submission on the Superteam Earn AI Agents listing.
 
 ## License

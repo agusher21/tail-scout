@@ -44,7 +44,7 @@ export function fmtPrice(v: number | null): string {
   return `$${Number(v.toPrecision(4))}`;
 }
 
-function shortMint(mint: string): string {
+export function shortMint(mint: string): string {
   return mint.length > 12 ? `${mint.slice(0, 6)}…${mint.slice(-4)}` : mint;
 }
 
