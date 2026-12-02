@@ -282,24 +282,48 @@ export class CoinGeckoClient {
   }
 
   /** Top holders — requires an API key (401 keyless). Returns null when
-   *  the endpoint refuses, so the card falls back to the /info
-   *  distribution summary. */
+   *  the endpoint refuses or returns an unexpected shape, so the card
+   *  falls back to the /info distribution summary. Never throws: this
+   *  is optional enrichment and must not kill the whole research card. */
   async topHolders(mint: string): Promise<TopHolder[] | null> {
     try {
-      const data = (await this.getJson(
+      const data = await this.getJson(
         `${this.prefix}/networks/solana/tokens/${mint}/top_holders`,
-      )) as { data?: { attributes?: Record<string, unknown> }[] };
-      return (data.data ?? []).map((h) => {
-        const a = h.attributes ?? {};
-        return {
-          address: str(a.address) ?? "",
-          pct: num(a.percentage),
-        };
-      });
-    } catch (err) {
-      const e = err as Error & { status?: number };
-      if (e.status === 401) return null;
-      throw err;
+      );
+      return parseTopHolders(data);
+    } catch {
+      return null;
     }
   }
+}
+
+/**
+ * Normalize a top_holders response into TopHolder[].
+ * Real shape (docs.coingecko.com, verified 2 Dec 2026):
+ *   { data: { id, type: "top_holder",
+ *             attributes: { last_updated_at, holders: [
+ *               { rank, address, percentage: "31.0041", ... } ] } } }
+ * The phase-1 code wrongly assumed data.data was an array of
+ * { attributes: { address, percentage } } — that guess was never
+ * live-tested (keyless calls 401'd), and with a real key the call
+ * succeeded but threw "(data.data ?? []).map is not a function",
+ * killing the whole research card. Returns null on any unexpected
+ * shape; the caller falls back to the /info distribution summary.
+ */
+export function parseTopHolders(data: unknown): TopHolder[] | null {
+  const root = (data as { data?: unknown } | null)?.data;
+  const holders = Array.isArray(root)
+    ? root
+    : (root as { attributes?: { holders?: unknown } } | null)?.attributes
+        ?.holders;
+  if (!Array.isArray(holders)) return null;
+  return holders.map((h) => {
+    const item = (h as { attributes?: Record<string, unknown> } | null)
+      ?.attributes as Record<string, unknown> | undefined;
+    const a = item ?? (h as Record<string, unknown>);
+    return {
+      address: str(a?.address) ?? "",
+      pct: num(a?.percentage),
+    };
+  });
 }
