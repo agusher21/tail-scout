@@ -14,7 +14,7 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { addAlert, checkAlerts, listAlerts, removeAlert } from "../src/alerts";
-import { draftMemo, validateMemoNumbers } from "../src/memo";
+import { draftMemo, memoPayload, validateMemoNumbers } from "../src/memo";
 import { buyPaper, getPaper, sellPaper } from "../src/paper";
 import { FileStore } from "../src/store";
 import { ResearchResult } from "../src/types";
@@ -134,6 +134,28 @@ async function testMemo() {
     "validate: no figures passes (qualitative)",
     validateMemoNumbers("Liquidity looks healthy.", r),
   );
+
+  // Payload rounding: raw API floats must reach the model pre-rounded
+  // (live PENGU memo copied "$0.004438825524115921" verbatim, 2 Dec).
+  const raw = penguResult();
+  raw.price = { usd: 0.004438825524115921, change24hPct: -1.7005317866435277, marketCapUsd: 279026330.62032866, volume24hUsd: 460500.123456 };
+  if (raw.security) {
+    raw.security.gtScore = 81.4025974025974;
+    if (raw.security.holders) raw.security.holders.top10Pct = 44.7562;
+  }
+  const payload = memoPayload(raw);
+  check("payload rounds price to 6 sig figs", payload.price_usd === 0.00443883, payload.price_usd);
+  check("payload rounds change to 2dp", payload.change_24h_pct === -1.7, payload.change_24h_pct);
+  check("payload rounds mcap to whole $", payload.market_cap_usd === 279026331, payload.market_cap_usd);
+  check("payload rounds GT to 1dp", payload.gt_score === 81.4, payload.gt_score);
+  check("payload rounds top10 to 2dp", payload.top10_pct === 44.76, payload.top10_pct);
+  check(
+    "payload has no long raw decimals",
+    !/0\.004438825524115921|279026330\.62032866|81\.4025974025974/.test(JSON.stringify(payload)),
+  );
+  const roundedMemo =
+    "PENGU trades at $0.00444, down 1.7% in 24h, with a $279M market cap [price]. GT score 81.4, mint and freeze revoked, 562,582 holders, top 10 hold 44.76% [security].";
+  check("rounded memo validates against raw numbers", validateMemoNumbers(roundedMemo, raw));
 }
 
 async function testWatchlist() {

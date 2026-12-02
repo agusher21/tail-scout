@@ -38,35 +38,47 @@ const MEMO_MAX_CHARS = 1_200;
 const UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
+/** Round numbers before the model sees them: the API returns full-precision
+ * floats and the model copies them verbatim, so a raw payload produces
+ * memo lines like "$0.004438825524115921" (seen live on PENGU, 2 Dec). */
+const roundUsd = (v: number | null | undefined): number | null =>
+  v == null ? null : Math.round(v);
+const roundPct = (v: number | null | undefined): number | null =>
+  v == null ? null : Math.round(v * 100) / 100;
+const round1 = (v: number | null | undefined): number | null =>
+  v == null ? null : Math.round(v * 10) / 10;
+const roundPrice = (v: number | null | undefined): number | null =>
+  v == null ? null : Number(v.toPrecision(6));
+
 /** Compact data payload for the model — numbers only, no prose. */
 export function memoPayload(r: ResearchResult): Record<string, unknown> {
   const price = r.price ?? null;
   return {
     token: `${r.name ?? "Unknown"} (${r.symbol ?? "?"})`,
     mint: r.mint,
-    price_usd: price?.usd ?? r.overview?.priceUsd ?? null,
-    change_24h_pct: price?.change24hPct ?? null,
-    market_cap_usd: price?.marketCapUsd ?? r.overview?.marketCapUsd ?? null,
-    fdv_usd: r.overview?.fdvUsd ?? null,
-    volume_24h_usd: price?.volume24hUsd ?? r.overview?.volume24hUsd ?? null,
-    top_pool_liquidity_usd: r.pools[0]?.reserveUsd ?? r.overview?.totalReserveUsd ?? null,
+    price_usd: roundPrice(price?.usd ?? r.overview?.priceUsd ?? null),
+    change_24h_pct: roundPct(price?.change24hPct ?? null),
+    market_cap_usd: roundUsd(price?.marketCapUsd ?? r.overview?.marketCapUsd ?? null),
+    fdv_usd: roundUsd(r.overview?.fdvUsd ?? null),
+    volume_24h_usd: roundUsd(price?.volume24hUsd ?? r.overview?.volume24hUsd ?? null),
+    top_pool_liquidity_usd: roundUsd(r.pools[0]?.reserveUsd ?? r.overview?.totalReserveUsd ?? null),
     pools: r.pools.map((p) => ({
       name: p.name,
-      liq_usd: p.reserveUsd,
-      chg_24h_pct: p.change24hPct,
+      liq_usd: roundUsd(p.reserveUsd),
+      chg_24h_pct: roundPct(p.change24hPct),
       txns_24h: p.txns24h ? p.txns24h.buys + p.txns24h.sells : null,
     })),
-    gt_score: r.security?.gtScore ?? null,
+    gt_score: round1(r.security?.gtScore ?? null),
     gt_verified: r.security?.gtVerified ?? null,
     mint_revoked: r.security?.mintAuthority === "no",
     freeze_revoked: r.security?.freezeAuthority === "no",
     honeypot: r.security?.isHoneypot ?? null,
-    dev_holding_pct: r.security?.developerHoldingPct ?? null,
+    dev_holding_pct: roundPct(r.security?.developerHoldingPct ?? null),
     holders: r.security?.holders?.count ?? null,
-    top10_pct: r.security?.holders?.top10Pct ?? null,
+    top10_pct: roundPct(r.security?.holders?.top10Pct ?? null),
     top_holders: (r.topHolders ?? []).slice(0, 3).map((h) => ({
       address: `${h.address.slice(0, 4)}…${h.address.slice(-4)}`,
-      pct: h.pct,
+      pct: roundPct(h.pct),
     })),
     verdict: r.security
       ? r.security.mintAuthority === "yes" ||
@@ -85,8 +97,8 @@ export function memoPayload(r: ResearchResult): Record<string, unknown> {
 
 const SYSTEM_PROMPT = [
   "Write a 2-sentence memo about this Solana token. Plain text, no markdown.",
-  "Sentence 1: price, 24h change, market cap. Sentence 2: GT score, mint/freeze status, holders and top-10 share.",
-  "Use only numbers from the JSON below. End with one source tag like [price]. No advice, no predictions.",
+  "Sentence 1: price, 24h change, market cap. Sentence 2: GT score, mint/freeze status, holders and top-10 share, ending with a short takeaway on what stands out most.",
+  "Use only numbers from the JSON below. Format large dollar amounts compactly ($279M, $341M, $2.37M); round percentages to at most 2 decimals and prices to 4-6 significant digits; never emit long raw decimals. End with one source tag like [price]. No advice, no predictions.",
 ].join(" ");
 
 /** Chat messages sent to the model (exported for debugging/tests). */
