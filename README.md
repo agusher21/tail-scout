@@ -4,6 +4,12 @@ A Telegram research agent for Solana long-tail tokens. Send a ticker or a mint a
 
 Built for the **Long Tail hackathon** (CoinGecko API × Superteam, Solana), **AI Agents track**. Build window 1–15 Dec 2026. Built from scratch on 2 Dec 2026 — this is a new project, not an extension of an existing one.
 
+## Demo
+
+- Try the bot: https://t.me/tailscout_banzai_bot
+- Demo video (2:07): https://youtu.be/FxHHkNU_7ns
+- Landing page: https://tail-scout.vercel.app
+
 ## What it does
 
 Paste any Solana token into Telegram:
